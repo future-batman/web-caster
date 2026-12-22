@@ -3,9 +3,12 @@
 package com.webcaster.app
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.webkit.*
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -16,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
@@ -28,11 +32,48 @@ import kotlinx.coroutines.delay
 import org.json.JSONArray
 
 class MainActivity : ComponentActivity() {
+    private var batteryUnrestricted by mutableStateOf(true)
+
+    // Checked on every return to the app, including from the system's battery dialog.
+    override fun onResume() {
+        super.onResume()
+        batteryUnrestricted = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+    }
+
+    /** Asks Android to set this app's battery use to "Unrestricted". */
+    @SuppressLint("BatteryLife")
+    private fun allowBackgroundBattery() {
+        val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))
+        // Some phones lack the dialog: open the app's settings page instead.
+        runCatching { startActivity(ask) }.onFailure {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         val hub = (application as App).castHub
-        setContent { MaterialTheme { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { Browser(hub) } } }
+        setContent { MaterialTheme { Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column {
+                if (!batteryUnrestricted) BatteryBanner(::allowBackgroundBattery)
+                Box(Modifier.weight(1f)) { Browser(hub) }
+            }
+        } } }
+    }
+}
+
+@Composable
+private fun BatteryBanner(onAllow: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "To keep casting with the screen off, allow unrestricted battery use.",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onAllow) { Text("Allow") }
     }
 }
 
